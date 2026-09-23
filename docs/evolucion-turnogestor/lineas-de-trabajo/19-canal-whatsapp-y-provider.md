@@ -1,12 +1,12 @@
 # Línea 19 — Canal WhatsApp y provider
 
-## Revisión vigente — 2026-09-22
+## Revisión vigente — 2026-09-23
 
-La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 cerca la transición inbound WAHA ACCOUNT, R2 unifica la exclusión de agenda y R3 centraliza las notificaciones de Turno y R4 hace operable UNKNOWN desde Inbox. Permanece la carrera de toma humana con un transporte ya iniciado.
+La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. R1–R5 están cerrados localmente. WAHA tiene una frontera durable: toma/respuesta humana cancela el bot que todavía no tiene `transportStartedAt`; el worker vuelve a validar bajo la misma autoridad justo antes de persistir ese marker. Después del marker no se simula una cancelación: se observa `SENT` o `UNKNOWN`. El GO de cuentas reales sigue pendiente de piloto y revisión final.
 
 La única autoridad de notificación es `Turno → AppointmentNotificationIntent → mensaje/delivery durable → provider`. Los escritores de agenda, public booking y lifecycle no llaman providers ni el notificador legacy; la versión semántica no incluye teléfono, canal ni provider. Reprogramación/cancelación bloquean recordatorios pendientes y el sweep persistente deduplica por intención. WAHA conserva UNKNOWN hasta reconciliación inequívoca o decisión humana auditada. Inbox muestra datos seguros de la entrega y permite MARK_SENT, RETRY —con advertencia de duplicado— o DISCARD; Meta fuera de ventana queda `META_TEMPLATE_REQUIRED_NOT_CONFIGURED`, sin templates inventados.
 
-HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. Validación R3: autoridad 3/3, orquestador 10/10, agenda 17/17 y reservas públicas 18/18; build API y `git diff --check` correctos. La API completa histórica y web conservan fallos preexistentes documentados fuera de este corte.
+HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. R5 agrega la migración `20260923120000_fence_human_takeover_from_bot_delivery`; `RETRY` de UNKNOWN reinicia el marker y cruza nuevamente la autorización. Validación R5: focal de fence 6/6, WAHA delivery 11/11 y conversaciones/inbox 10/10, además de build API y `git diff --check`. Meta sigue fuera de esta frontera porque su transporte directo no usa la delivery durable WAHA.
 
 Los apartados siguientes son registro de etapas previas; para estado comprobado, límites y resultados ejecutados usar el informe vigente.
 

@@ -2892,6 +2892,8 @@ model ConversationOutboundDelivery {
   nextAttemptAt    DateTime?                  @default(now())
   leaseOwner       String?
   leaseExpiresAt   DateTime?
+  // Durable local authorization boundary. Once set, provider transport may have begun.
+  transportStartedAt DateTime?
   lastError        String?
   sentAt           DateTime?
   createdAt        DateTime                   @default(now())

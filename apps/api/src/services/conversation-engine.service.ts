@@ -7,7 +7,7 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
 import { handleAccountWhatsAppBookingAssistantInbound, returnAccountWhatsAppBookingSessionToBot } from './whatsapp-booking-assistant.service';
-import { enqueueWahaOutboundMessage, reconcileWahaOutboundEvent } from './waha-outbound-delivery.service';
+import { enqueueWahaOutboundMessage, isAutomatedConversationMessage, lockConversationAutomation, lockWahaDestination, reconcileWahaOutboundEvent } from './waha-outbound-delivery.service';
 import { applyWebhookDomainTransition, claimAndProcessWebhookEvent, type WebhookLease } from './communication-webhook-recovery.service';
 import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, updateWhatsAppChannelSessionState, WAHA_SESSION_STATES, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
 
@@ -694,6 +694,7 @@ function serializeConversationMessage(message: {
     attemptCount: number;
     lastError: string | null;
     sentAt: Date | null;
+    transportStartedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
   }>;
@@ -727,6 +728,7 @@ function serializeConversationMessage(message: {
       attemptCount: delivery.attemptCount,
       lastError: delivery.lastError,
       sentAt: delivery.sentAt,
+      transportStartedAt: delivery.transportStartedAt,
       createdAt: delivery.createdAt,
       updatedAt: delivery.updatedAt,
     })) ?? [],
@@ -1611,6 +1613,7 @@ export async function getConversationThreadMessages(input: {
             attemptCount: true,
             lastError: true,
             sentAt: true,
+            transportStartedAt: true,
             createdAt: true,
             updatedAt: true,
           },
@@ -1996,6 +1999,51 @@ async function canSendAccountWhatsAppAssistantReply(threadId: string, transactio
     || thread?.mode === ConversationModeType.WAITING_USER;
 }
 
+async function activateHumanConversationThread(input: {
+  thread: { id: string; mode: ConversationModeType; channel: string; cuentaId: string | null; barberiaId: string | null; sucursalId: string | null };
+  requestedByUserId: string;
+  includeLandingNotice: boolean;
+  auditAction: string;
+}) {
+  const mutationTimestamp = new Date();
+  return prisma.$transaction(async (tx) => {
+    // All workers acquire this authority before the per-destination locks.
+    await lockConversationAutomation(tx, input.thread.id);
+    const candidates = await tx.conversationOutboundDelivery.findMany({ where: {
+      provider: 'WAHA', status: { in: ['PENDING', 'FAILED', 'SENDING'] },
+      conversationMessage: { threadId: input.thread.id },
+    }, include: { conversationMessage: { select: { payloadJson: true } }, whatsappChannel: { select: { id: true } } } });
+    const automated = candidates.filter((delivery) => delivery.whatsappChannelId && isAutomatedConversationMessage(delivery.conversationMessage));
+    const destinations = [...new Map(automated.map((delivery) => [
+      `${delivery.whatsappChannelId}:${delivery.recipient}`, { channelId: delivery.whatsappChannelId!, recipient: delivery.recipient },
+    ])).values()].sort((left, right) => `${left.channelId}:${left.recipient}`.localeCompare(`${right.channelId}:${right.recipient}`));
+    for (const destination of destinations) await lockWahaDestination(tx, destination.channelId, destination.recipient);
+
+    const cancellableIds = automated.filter((delivery) => delivery.status !== 'SENDING' || !delivery.transportStartedAt).map((delivery) => delivery.id);
+    const alreadyAuthorizedIds = automated.filter((delivery) => delivery.status === 'SENDING' && delivery.transportStartedAt).map((delivery) => delivery.id);
+    const updatedThread = await tx.conversationThread.update({ where: { id: input.thread.id }, data: {
+      mode: ConversationModeType.HUMAN_ACTIVE, assignedToUserId: input.requestedByUserId,
+      humanTakenAt: mutationTimestamp, resolvedAt: null, lastMessageAt: mutationTimestamp,
+    }, include: { messages: { orderBy: { createdAt: 'desc' }, take: 1 }, _count: { select: { messages: true } } } });
+    if (cancellableIds.length) await tx.conversationOutboundDelivery.updateMany({ where: { id: { in: cancellableIds } }, data: {
+      status: 'FAILED', nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null, lastError: 'AUTOMATION_CANCELLED_BY_HUMAN_TAKEOVER',
+    } });
+    if (input.includeLandingNotice && input.thread.channel === 'LANDING_ASSISTANT') await tx.conversationMessage.create({ data: {
+      threadId: input.thread.id, channel: 'LANDING_ASSISTANT', provider: 'INTERNAL', direction: ConversationDirection.OUTBOUND, kind: ConversationMessageKind.TEXT,
+      textBody: 'Ahora te responde el salón.', actorKind: ConversationParticipantKind.UNKNOWN,
+      cuentaId: input.thread.cuentaId, barberiaId: input.thread.barberiaId, sucursalId: input.thread.sucursalId,
+      payloadJson: { metadata: { senderType: 'SYSTEM', visualState: 'SUCCESS', quickActions: [] } } as Prisma.InputJsonValue,
+    } });
+    await tx.technicalAuditLog.create({ data: { actorUserId: input.requestedByUserId, action: input.auditAction, entityType: 'ConversationThread', entityId: input.thread.id, metadataJson: {
+      previousMode: input.thread.mode, nextMode: ConversationModeType.HUMAN_ACTIVE,
+      automatedDeliveriesCancelled: cancellableIds.length,
+      automatedDeliveriesAlreadyAuthorized: alreadyAuthorizedIds.length,
+      alreadyAuthorizedDeliveryIds: alreadyAuthorizedIds,
+    } as Prisma.InputJsonValue } });
+    return updatedThread;
+  });
+}
+
 export async function takeConversationThread(input: {
   threadId: string;
   requestedByUserId: string;
@@ -2003,70 +2051,8 @@ export async function takeConversationThread(input: {
   barberiaId: string;
 }) {
   const thread = await loadConversationThreadForMutation(input);
-  const mutationTimestamp = new Date();
-
-  const [updatedThread] = await prisma.$transaction([
-    prisma.conversationThread.update({
-      where: { id: input.threadId },
-      data: {
-        mode: ConversationModeType.HUMAN_ACTIVE,
-        assignedToUserId: input.requestedByUserId,
-        humanTakenAt: mutationTimestamp,
-        resolvedAt: null,
-        lastMessageAt: mutationTimestamp,
-      },
-      include: {
-        messages: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-        },
-        _count: {
-          select: { messages: true },
-        },
-      },
-    }),
-    ...(thread.channel === 'LANDING_ASSISTANT'
-      ? [
-        prisma.conversationMessage.create({
-          data: {
-            threadId: input.threadId,
-            channel: 'LANDING_ASSISTANT',
-            provider: 'INTERNAL',
-            direction: ConversationDirection.OUTBOUND,
-            kind: ConversationMessageKind.TEXT,
-            textBody: 'Ahora te responde el salón.',
-            actorKind: ConversationParticipantKind.UNKNOWN,
-            cuentaId: thread.cuentaId,
-            barberiaId: thread.barberiaId,
-            sucursalId: thread.sucursalId,
-            payloadJson: {
-              metadata: {
-                senderType: 'SYSTEM',
-                visualState: 'SUCCESS',
-                quickActions: [],
-              },
-            } as Prisma.InputJsonValue,
-          },
-        }),
-      ]
-      : []),
-    prisma.technicalAuditLog.create({
-      data: {
-        actorUserId: input.requestedByUserId,
-        action: 'CONVERSATION_THREAD_TAKEN',
-        entityType: 'ConversationThread',
-        entityId: input.threadId,
-        metadataJson: {
-          previousMode: thread.mode,
-          nextMode: ConversationModeType.HUMAN_ACTIVE,
-        } as Prisma.InputJsonValue,
-      },
-    }),
-  ]);
-
-  return {
-    thread: serializeConversationThread(updatedThread),
-  };
+  const updatedThread = await activateHumanConversationThread({ thread, requestedByUserId: input.requestedByUserId, includeLandingNotice: true, auditAction: 'CONVERSATION_THREAD_TAKEN' });
+  return { thread: serializeConversationThread(updatedThread) };
 }
 
 export async function resolveConversationThread(input: {
@@ -2641,6 +2627,7 @@ export async function ingestWhatsAppWebhook(input: {
   };
 }
 
+
 async function applyAccountWahaInboundTransition(input: {
   durableEventId: string;
   lease: WebhookLease;
@@ -2707,7 +2694,7 @@ async function applyAccountWahaInboundTransition(input: {
         delivery = await enqueueWahaOutboundMessage({
           thread, recipient: thread.externalContactId ?? input.event.whatsappContactId ?? input.event.phoneNumber!,
           text: assistantResult.replyText, actorKind: 'OWNER',
-          metadata: { source: 'whatsapp_booking_assistant_waha', ...assistantResult.metadata } as Prisma.InputJsonValue,
+          metadata: { source: 'whatsapp_booking_assistant_waha', automation: 'BOT', ...assistantResult.metadata } as Prisma.InputJsonValue,
         }, tx);
         if (assistantResult.sessionId) {
           await tx.whatsAppBookingSession.update({ where: { id: assistantResult.sessionId }, data: { lastOutboundAt: new Date() } });
@@ -3053,6 +3040,7 @@ export async function processPersistedWahaWebhookEvent(input: {
                   useCase: 'GENERAL',
                   metadata: {
                     source: 'whatsapp_booking_assistant_waha',
+                    automation: 'BOT',
                     ...assistantResult.metadata,
                   },
                 });
@@ -3295,14 +3283,11 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
   // provider, so a concurrent customer inbound observes the pause instead of
   // racing a bot reply against the staff message.
   if (existingThread && input.requestedByUserId) {
-    await prisma.conversationThread.update({
-      where: { id: existingThread.id },
-      data: {
-        mode: ConversationModeType.HUMAN_ACTIVE,
-        assignedToUserId: input.requestedByUserId,
-        humanTakenAt: new Date(),
-        resolvedAt: null,
-      },
+    await activateHumanConversationThread({
+      thread: existingThread,
+      requestedByUserId: input.requestedByUserId,
+      includeLandingNotice: false,
+      auditAction: 'CONVERSATION_THREAD_HUMAN_REPLY_AUTHORIZED',
     });
   }
 

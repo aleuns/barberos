@@ -16,7 +16,7 @@ Se preservaron sin editar ni agregar al stage `docs/e2e-release-pipeline.md` y `
 
 ## P1 confirmados y correcciones mínimas
 
-Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe`, R2 en `61d9bbe`, R3 en `5c6b18d` y R4 en un commit local exclusivo; R5 sigue pendiente y conserva el veredicto global NO-GO.
+Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe`, R2 en `61d9bbe`, R3 en `5c6b18d`, R4 en `5705d27` y R5 se cierra en un commit local exclusivo; el GO global requiere todavía un piloto y revisión final de los límites registrados.
 
 | ID | Archivo / frontera anterior | Invariante roto y reproducción | Corrección y evidencia |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas perm
 
 **R4 — Cerrado localmente: UNKNOWN es operable desde Inbox.** El historial de conversación expone únicamente datos seguros de cada delivery: estado, provider, destino enmascarado, intentos, error sanitizado y fechas; no entrega claves, firmas, headers ni payloads de transporte. Una alerta y el detalle responsive permiten `MARK_SENT`, `RETRY` y `DISCARD` sobre el endpoint existente. Las tres decisiones exigen motivo y confirmación; `RETRY` advierte literalmente que puede producir un duplicado. Tras éxito, conflicto o 404 la UI refresca thread y deliveries, sin afirmar éxito si otro operador o el reconciliador ganó la carrera. El backend conserva permiso `appointments`, tenant, thread, conexión, lock/CAS y auditoría. Intenciones BLOCKED no tienen panel nuevo: sólo se mostrarán si se vinculan a una delivery visible en un alcance posterior.
 
-**R5 — La pausa no cierra toda carrera con el proveedor.** `take` y la respuesta humana pausan primero y el bot vuelve a consultar el modo. El delivery WAHA ahora cancela la salida del bot todavía pendiente si encuentra el thread pausado. Eso no es exclusión mutua con un transporte que ya empezó. No hay garantía de retirar una petición WAHA/Meta en vuelo cuando llega la toma humana. Debe definirse la frontera de entrega autorizada y el resultado observable bajo esa carrera; no prometer silencio absoluto sólo por relectura de estado.
+**R5 — Cerrado localmente: la toma humana cerca el bot antes de autorizar transporte.** WAHA usa una autoridad persistente por thread y locks de destino ordenados. `take` y una respuesta humana invalidan, en la misma transacción, toda delivery automática `PENDING`, `FAILED` o `SENDING` que todavía no tenga `transportStartedAt`; el scheduler no puede volver a reclamarla. Justo antes de llamar a WAHA, el worker vuelve a obtener esa autoridad, revalida el modo y persiste `transportStartedAt`. Si la toma gana antes de ese commit, no sale el bot. Si el marker ya existe, la toma conserva `SENDING` y audita que el transporte ya fue autorizado: no afirma cancelarlo; éxito posterior queda `SENT` y un error queda `UNKNOWN`. No existe cancelación remota de una petición WAHA ya autorizada. Meta no usa esta pipeline durable de delivery en este corte; por eso no se amplía esta garantía a su transporte directo.
 
 ### Cierre R3 — autoridad de notificaciones de Turno
 
@@ -53,9 +53,15 @@ R3 queda cerrado localmente en `fix: unify appointment notifications`. La transi
 
 Validación R3 sobre una base local descartable creada sólo con `migrate deploy`: `appointment-notification-authority` 3/3, `appointment-notification-orchestrator` 10/10, `turnos.overlap` 17/17 y `public.turno-only` 18/18. También se ejecutaron conversaciones/inbox, build API y `git diff --check`. No hubo conexiones a WAHA ni Meta reales.
 
+### Cierre R5 — fence entre toma humana y entrega automática
+
+R5 queda cerrado localmente en `fix: fence human takeover from bot delivery`. La migración `20260923120000_fence_human_takeover_from_bot_delivery` agrega `ConversationOutboundDelivery.transportStartedAt`, el marcador durable de autorización local. La toma humana y la respuesta manual toman `conversation-automation:<threadId>` antes de locks WAHA de destino, pasan el thread a `HUMAN_ACTIVE`, cancelan sólo deliveries automáticas que no cruzaron el marcador y escriben auditoría con los conteos de canceladas y ya autorizadas. El worker repite el mismo orden al reclamar y antes de transporte. La garantía no equivale a retirar HTTP de WAHA: después del marker se registra el resultado real (`SENT` o `UNKNOWN`) sin atribuir una cancelación inexistente. Las rutas manuales no se clasifican como bot; compatibilidad histórica reconoce las fuentes previas del asistente. `RETRY` de UNKNOWN borra el marker para que su nuevo intento vuelva a pasar por la misma frontera.
+
+Validación R5 sobre base descartable creada desde cero con `migrate deploy`: nueva focal `human-takeover-delivery-fence` 6/6, delivery WAHA 11/11 y conversaciones/inbox 10/10; build API y `git diff --check` aprobados. No hubo transporte real ni cuentas reales.
+
 ### Cierre R4 — resolución operable de UNKNOWN
 
-R4 queda cerrado localmente en `fix: make unknown deliveries operable`. El operador puede revisar el mensaje, provider, conexión ACCOUNT, destino enmascarado, intentos, fecha y causa antes de registrar una decisión. `MARK_SENT` no acredita una confirmación retrospectiva del provider; `RETRY` vuelve a habilitar la entrega y puede duplicarla; `DISCARD` conserva historial y la deja fuera del scheduler. Usuario, fecha, decisión, motivo, delivery y thread siguen en `TechnicalAuditLog`. La limitación restante es epistemológica: ninguna decisión humana prueba qué ocurrió en WAHA. R5 sigue pendiente.
+R4 queda cerrado localmente en `fix: make unknown deliveries operable`. El operador puede revisar el mensaje, provider, conexión ACCOUNT, destino enmascarado, intentos, fecha y causa antes de registrar una decisión. `MARK_SENT` no acredita una confirmación retrospectiva del provider; `RETRY` vuelve a habilitar la entrega y puede duplicarla; `DISCARD` conserva historial y la deja fuera del scheduler. Usuario, fecha, decisión, motivo, delivery y thread siguen en `TechnicalAuditLog`. La limitación restante es epistemológica: ninguna decisión humana prueba qué ocurrió en WAHA.
 
 ## P2 y límites funcionales
 
@@ -209,7 +215,7 @@ La última imagen construida es `sha256:b343f1d9847f77031c5a6faf04b058e75b4ef694
 
 El cierre local R1 conserva los documentos ajenos fuera del stage y no habilita tráfico ni cuentas reales. `git diff --check` terminó con exit 0. No se hizo push ni deploy.
 
-Próximo paso exacto: cerrar R2–R5 en cortes separados y tratar los fallos preexistentes bajo su propio alcance antes de reconsiderar el GO operativo.
+Próximo paso exacto: ejecutar piloto aislado sin cuentas reales, revisar los límites P2 y repetir la revisión GO antes de habilitar cuentas reales.
 
 
 `audit-conversation-migrations.ts` reconstruye el esquema en `b514395`, migra a `6591b53` y después al esquema auditado. Usa sólo `localhost/127.0.0.1` y bases `*_test`; no acepta una URL de destino arbitraria. Comprueba preservación de Turno, thread, sesión, inbound y webhook histórico, y pone una intención legacy de resultado incierto en cuarentena enlazando su mensaje único. La comparación final usa `migrate diff --exit-code`: cualquier drift impide resultado exitoso. Un control negativo contra el esquema anterior debe retornar 2. Cada ejecución crea bases nuevas, sin `db push`, `migrate reset`, DROP SCHEMA ni edición de `_prisma_migrations`.
